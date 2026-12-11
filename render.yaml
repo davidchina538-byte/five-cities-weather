@@ -1,13 +1,19 @@
+# Render "Blueprint" config — Step 4 (Deploy to Render).
+# Documents how the web service is built and started. (The service was created in the
+# Render dashboard with these same settings.)
 services:
-  - type: web
-    name: five-cities-weather
+  - type: web                      # a public web service with its own URL
+    name: five-cities-weather      # becomes five-cities-weather.onrender.com
     runtime: python
-    plan: free
+    plan: free                     # free instance; it sleeps when idle (first load ~30-60 s)
+    # Step 4.2 — install the packages listed in requirements.txt
     buildCommand: pip install -r requirements.txt
+    # Step 4.2 — start Streamlit on the port Render assigns ($PORT), reachable from outside
     startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9"
+      # Step 3.2 — secrets are entered in the Render dashboard (sync: false), never stored in the repo
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY

@@ -1,7 +1,20 @@
 """
 Five Cities, Two Years — a Streamlit weather dashboard.
 Data is read from a private AWS S3 bucket at runtime and cached.
+
+How this file maps to the Project 2 steps:
+  Step 1 (Choose Your Data)  -> data comes from S3 at runtime (see load_data); the CSV
+                                was created and uploaded once by fetch_and_upload.py.
+  Step 2 (Portfolio app)     -> 2.1 four chart types in tabs, 2.2 four sidebar widgets,
+                                2.3 sidebar/columns/tabs layout, 2.4 fixed color palette,
+                                2.5 intro + takeaways narrative, 2.6 @st.cache_data on the S3 read.
+  Step 3 (Connect securely)  -> boto3 reads from S3; credentials come only from env vars.
+  Step 4 (Deploy to Render)  -> Render runs: streamlit run app.py --server.port $PORT ...
 """
+# --- Imports -----------------------------------------------------------------
+# io/os: in-memory file handling and reading environment variables.
+# boto3/botocore: AWS SDK used to read the CSV from S3 (Step 3.1).
+# pandas/numpy: data wrangling; plotly: interactive charts; streamlit: the web app.
 import io
 import os
 
@@ -13,6 +26,10 @@ import plotly.graph_objects as go
 import streamlit as st
 from botocore.exceptions import BotoCoreError, ClientError
 
+# Step 3.2 — Keep credentials out of the code.
+# Locally, python-dotenv loads AWS keys from a .env file (which is in .gitignore and
+# never committed). On Render, the same values are set as environment variables in
+# the dashboard, so this block simply does nothing there.
 try:  # local dev convenience only; on Render, env vars come from the dashboard
     from dotenv import load_dotenv
     load_dotenv()
@@ -22,11 +39,15 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
+# Step 2.3 — wide layout so the charts use the full browser width.
 st.set_page_config(page_title="Five Cities, Two Years", page_icon="🌦️", layout="wide")
 
+# Step 3.2 — bucket and object names are read from environment variables, not hardcoded,
+# so the same code runs locally and on Render.
 S3_BUCKET = os.getenv("S3_BUCKET")
 S3_KEY = os.getenv("S3_KEY", "project2/city_weather_daily.csv")
 
+# Step 2.4 — Deliberate QUALITATIVE palette for the five cities (categorical data).
 # Color follows the city, never its rank — filtering never repaints survivors.
 # Fixed categorical order from a colorblind-validated palette.
 CITY_COLORS = {
@@ -38,6 +59,9 @@ CITY_COLORS = {
 }
 CITY_ORDER = list(CITY_COLORS)
 
+# Step 2.2 — Options for the "Weather measure" widget. Each entry maps the label shown
+# to the user -> (CSV column, SEQUENTIAL single-hue color scale used by the heatmap).
+# Step 2.4 — sequential scales are used because these are magnitudes (darker = more).
 METRICS = {
     "Daily high (°F)":        ("temp_max_f",   "Oranges"),
     "Daily mean (°F)":        ("temp_mean_f",  "Oranges"),
@@ -47,6 +71,8 @@ METRICS = {
     "Peak wind (mph)":        ("wind_max_mph", "Purples"),
 }
 
+# Shared chart styling so every chart looks consistent (clean white template,
+# readable font size, horizontal legend above the plot).
 CHART_LAYOUT = dict(
     template="plotly_white",
     font=dict(size=13),
@@ -59,17 +85,25 @@ CHART_LAYOUT = dict(
 # ---------------------------------------------------------------------------
 # Data — read from S3, cached so widgets don't re-hit S3 on every interaction
 # ---------------------------------------------------------------------------
+# Step 2.6 — @st.cache_data stores the result for 6 hours (ttl), so moving a slider or
+#            changing a filter reuses the cached DataFrame instead of re-downloading from S3.
+# Step 1   — The data is read from S3 at RUNTIME; no data file is bundled in the GitHub repo.
+# Step 3.1 — Same boto3 pattern as Sessions 6 and 8: create an S3 client, get_object(),
+#            then read the bytes into pandas.
 @st.cache_data(ttl=60 * 60 * 6, show_spinner="Loading weather data from S3…")
 def load_data(bucket: str, key: str) -> pd.DataFrame:
     s3 = boto3.client("s3")  # credentials come from env vars, never from code
     obj = s3.get_object(Bucket=bucket, Key=key)
     df = pd.read_csv(io.BytesIO(obj["Body"].read()), parse_dates=["date"])
+    # Helper columns used by the heatmap (month) and the data table (daily temperature range).
     df["month"] = df["date"].dt.month
     df["month_name"] = df["date"].dt.strftime("%b")
     df["temp_range_f"] = df["temp_max_f"] - df["temp_min_f"]
     return df
 
 
+# Friendly error handling: if configuration is missing or S3 can't be reached, show a
+# clear message instead of a crash (important for a deployed, public app).
 if not S3_BUCKET:
     st.error("S3_BUCKET is not set. Add it (plus AWS credentials) as environment variables.")
     st.stop()
@@ -84,14 +118,21 @@ except (ClientError, BotoCoreError) as e:
 # ---------------------------------------------------------------------------
 # Sidebar controls — every widget changes the views below
 # ---------------------------------------------------------------------------
+# Step 2.2 — Four interactive widgets; each one changes what the charts display.
+# Step 2.3 — Placed in the sidebar so controls are separate from the content.
+# (Session 22: "zoom and filter" happens here.)
 with st.sidebar:
     st.header("Controls")
+    # Widget 1: choose which cities to compare.
     cities = st.multiselect("Cities", CITY_ORDER, default=CITY_ORDER,
                             help="Colors stay fixed per city when you filter.")
+    # Widget 2: choose which weather measure the charts show.
     metric_label = st.selectbox("Weather measure", list(METRICS))
+    # Widget 3: zoom into a date range.
     min_d, max_d = df["date"].min().date(), df["date"].max().date()
     date_range = st.slider("Date range", min_value=min_d, max_value=max_d,
                            value=(min_d, max_d), format="MMM YYYY")
+    # Widget 4: rolling-average window for the trend chart (1 = raw daily values).
     window = st.slider("Smoothing (rolling days)", 1, 60, 14,
                        help="Rolling average applied to the trend chart. 1 = raw daily values.")
     st.divider()
@@ -102,6 +143,8 @@ if not cities:
     st.warning("Pick at least one city in the sidebar.")
     st.stop()
 
+# Apply the widget choices: filter the cached DataFrame down to the selected cities and
+# dates. Every chart below is drawn from `view`, so all of them respond to the widgets.
 col, seq_scale = METRICS[metric_label]
 measure_name, unit = metric_label.rstrip(")").split(" (")
 mask = (df["city"].isin(cities)
@@ -113,6 +156,7 @@ present = [c for c in CITY_ORDER if c in cities]
 # ---------------------------------------------------------------------------
 # Intro + headline numbers
 # ---------------------------------------------------------------------------
+# Step 2.5 — Narrative introduction: what the app shows and why it matters.
 st.title("Five Cities, Two Years")
 st.markdown(
     "How different is the weather across America, really? This dashboard compares "
@@ -122,6 +166,8 @@ st.markdown(
     "measure, and zoom into a date range."
 )
 
+# Headline numbers (Session 22: "overview first").
+# Step 2.3 — st.columns places the four metrics side by side.
 city_means = view.groupby("city")[col].mean().reindex(present)
 k1, k2, k3, k4 = st.columns(4)
 k1.metric(f"Highest avg · {measure_name}",
@@ -137,11 +183,15 @@ k4.metric("Days in view", f"{view['date'].nunique():,}",
 # ---------------------------------------------------------------------------
 # Tabs — one question per tab
 # ---------------------------------------------------------------------------
+# Step 2.3 — Tabs organize the charts so the page isn't one long scroll.
+# Step 2.1 — Four distinct chart types covering four categories:
+#            trend over time, amounts/comparison, distribution, relationship.
 t_trend, t_season, t_dist, t_rel, t_data = st.tabs(
     ["📈 Trend over time", "🗓️ Seasonal pattern", "📦 Day-to-day spread",
      "☀️ Sun vs. heat", "🔎 Data"])
 
 # 1) CHANGE OVER TIME — line chart (one y-axis, rolling mean)
+#    Step 2.1 category: trend over time. Uses widgets 1–4 (cities, measure, dates, smoothing).
 with t_trend:
     st.subheader(f"{metric_label}: {window}-day rolling average")
     st.caption("Lines show how each city's year unfolds. Smoothing removes day-to-day noise "
@@ -160,6 +210,8 @@ with t_trend:
     st.plotly_chart(fig, width="stretch")
 
 # 2) PATTERN / MAGNITUDE — month x city heatmap, single-hue sequential scale
+#    Step 2.1 category: amounts/comparison. Step 2.4: sequential color for magnitude.
+#    Values are printed in each cell so the chart doesn't rely on color alone.
 with t_season:
     st.subheader(f"Average {measure_name.lower()} by month ({unit})")
     st.caption("Darker = more. Read across a row to see a city's seasons; read down a "
@@ -178,6 +230,7 @@ with t_season:
     st.plotly_chart(fig, width="stretch")
 
 # 3) DISTRIBUTION — box plot of daily values
+#    Step 2.1 category: distribution. Shows how predictable each city's weather is.
 with t_dist:
     st.subheader(f"How much does the {measure_name.lower()} vary from day to day?")
     st.caption("Each box spans the middle 50% of days; the line is the median, whiskers reach "
@@ -192,6 +245,8 @@ with t_dist:
     st.plotly_chart(fig, width="stretch")
 
 # 4) RELATIONSHIP — scatter, faceted small multiples (avoids 5 overlapping colors)
+#    Step 2.1 category: relationship. A least-squares line (np.polyfit) is added per city,
+#    and the slopes feed the third takeaway below.
 with t_rel:
     st.subheader("Are sunnier days hotter days?")
     st.caption("Each dot is one day. One panel per city with the same axes, so slopes are "
@@ -220,7 +275,7 @@ with t_rel:
         st.markdown(" · ".join(f"**{c}**: {s:+.1f} °F per extra hour of sun"
                                for c, s in slopes.items()))
 
-# 5) Data table
+# 5) Data table — Session 22 "details on demand": the exact filtered rows, downloadable.
 with t_data:
     st.subheader("Filtered data")
     st.dataframe(view.drop(columns=["month", "month_name"]).sort_values(["city", "date"]),
@@ -231,6 +286,8 @@ with t_data:
 # ---------------------------------------------------------------------------
 # Takeaways — computed from the current view, so they update with the filters
 # ---------------------------------------------------------------------------
+# Step 2.5 — Closing takeaway: three conclusions calculated from the filtered data,
+# so the story stays accurate whatever the user selects.
 st.divider()
 st.subheader("Takeaways")
 spread = view.groupby("city")["temp_max_f"].std().reindex(present)

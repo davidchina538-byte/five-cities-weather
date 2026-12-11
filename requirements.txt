@@ -1,7 +1,8 @@
-streamlit>=1.50
-pandas>=2.2
-numpy>=1.26
-plotly>=5.24
-boto3>=1.35
-python-dotenv>=1.0
-requests>=2.32
+# Python packages Render installs during the build (Step 4.2: pip install -r requirements.txt)
+streamlit>=1.50       # web app framework (Step 2)
+pandas>=2.2           # data wrangling
+numpy>=1.26           # least-squares fit for the scatter trend lines
+plotly>=5.24          # interactive charts with hover tooltips (Step 2.1)
+boto3>=1.35           # AWS SDK — reads the data from S3 (Step 3.1)
+python-dotenv>=1.0    # loads the local .env file during development (Step 3.2)
+requests>=2.32        # calls the Open-Meteo API in fetch_and_upload.py (Step 1)

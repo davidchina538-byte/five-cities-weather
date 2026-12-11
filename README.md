@@ -1,10 +1,8 @@
 # Five Cities, Two Years 🌦️
 
-**Live app:** https://YOUR-APP.onrender.com  ← replace after deploying
+**Live app:** https://five-cities-weather.onrender.com
 
 An interactive dashboard comparing daily weather in Seattle, Phoenix, Miami, Chicago and Denver across 2023–2024. It answers three questions: how does each city's year unfold, how predictable are its days, and are sunny days really hot days?
-
-![screenshot](screenshot.png) <!-- add a screenshot of your deployed app -->
 
 ## What's inside
 
@@ -31,7 +29,7 @@ Open-Meteo Historical API ──(fetch_and_upload.py, run once)──► AWS S3 
 - **The data lives in S3, not in the repo.** The app reads it with boto3 when it starts. `*.csv` is gitignored.
 - **Caching:** `@st.cache_data(ttl=6h)` means S3 gets hit once per cache window, not on every widget click.
 - **Credentials:** these come only from environment variables (Render dashboard / local `.env`). They never appear in code.
-- **Size:** 5 cities × 731 days ≈ 3,700 rows (~300 KB). The fetch script makes 5 API calls and 1 S3 PUT.
+- **Size:** 5 cities × 731 days = 3,655 rows (~176 KB). The fetch script makes 5 API calls and 1 S3 PUT.
 
 ## Run it locally
 

@@ -1,7 +1,10 @@
+# Streamlit settings — Step 2.4: a light theme with an accent color that matches the
+# chart palette (blue = first city color), instead of unexamined defaults.
 [theme]
 base = "light"
 primaryColor = "#257de0"
 font = "sans serif"
 
+# Run without opening a browser — required on a server like Render (Step 4).
 [server]
 headless = true

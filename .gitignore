@@ -1,13 +1,16 @@
-# Secrets — never commit
+# Step 3.2 / Step 4.1 — files Git must never commit to the public repo.
+
+# Secrets — never commit (AWS keys live in .env locally and in Render env vars)
 .env
 .streamlit/secrets.toml
 *.pem
 credentials*
 
-# Local data samples (the app reads from S3, not from the repo)
+# Step 1 — Local data samples (the app reads its data from S3, not from the repo)
 *.csv
 *.parquet
 
+# Local Python environment and caches
 __pycache__/
 .venv/
 venv/

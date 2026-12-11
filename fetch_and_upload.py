@@ -6,8 +6,15 @@ Run locally (not on Render):
     python fetch_and_upload.py --dry-run     # fetch + save locally, no upload
     python fetch_and_upload.py               # fetch + upload to S3
 
-Size: 5 cities x ~731 days = ~3,700 rows, ~300 KB. Well inside the free tier.
+Size: 5 cities x ~731 days = 3,655 rows, ~176 KB. Well inside the free tier.
 Requests: 5 API calls, 1 S3 PUT.
+
+How this file maps to the Project 2 steps:
+  Step 1 (Choose Your Data) -> pulls data from an API the same way Session 8 did, keeps the
+                               dataset small (<50 MB), caps API requests with a fixed date range
+                               and 5 cities, and uploads to S3 only once after a --dry-run test.
+  Step 3 (Connect securely) -> uses boto3 for the upload; AWS keys come from the .env file
+                               (gitignored), never from this code.
 """
 import argparse
 import io
@@ -18,7 +25,10 @@ import pandas as pd
 import requests
 from dotenv import load_dotenv
 
+# Step 3.2 — load AWS credentials and bucket name from .env (never hardcoded, never committed).
 load_dotenv()  # reads .env locally; .env is in .gitignore
+
+# Step 1 — Keep the request small: only 5 cities (latitude, longitude) ...
 
 CITIES = {
     "Seattle": (47.61, -122.33),
@@ -27,7 +37,9 @@ CITIES = {
     "Chicago": (41.88, -87.63),
     "Denver":  (39.74, -104.99),
 }
+# ... and a fixed 2-year date range, instead of downloading an entire archive.
 START, END = "2023-01-01", "2024-12-31"
+# Only the daily variables the app actually uses (smaller file, faster app).
 DAILY_VARS = [
     "temperature_2m_max",
     "temperature_2m_min",
@@ -39,6 +51,8 @@ DAILY_VARS = [
 API_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 
+# Step 1 — One API call per city (5 calls total). Units are requested in °F, inches and mph
+# so no conversion is needed later.
 def fetch_city(name: str, lat: float, lon: float) -> pd.DataFrame:
     params = {
         "latitude": lat,
@@ -58,6 +72,7 @@ def fetch_city(name: str, lat: float, lon: float) -> pd.DataFrame:
     return df
 
 
+# Combine the five cities into one tidy table and give the columns short, readable names.
 def build_dataset() -> pd.DataFrame:
     frames = [fetch_city(n, lat, lon) for n, (lat, lon) in CITIES.items()]
     df = pd.concat(frames, ignore_index=True)
@@ -74,6 +89,8 @@ def build_dataset() -> pd.DataFrame:
     return df
 
 
+# Step 1 — "Watch your request count": run with --dry-run first to check the data locally,
+# then run once without it to upload a single file to S3 (1 PUT request).
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--dry-run", action="store_true", help="save locally, skip S3 upload")
@@ -85,11 +102,13 @@ def main() -> None:
     csv_bytes = df.to_csv(index=False).encode()
     print(f"CSV size: {len(csv_bytes) / 1024:.0f} KB")
 
+    # Dry run: save a local sample (sample_local.csv is gitignored) and stop before uploading.
     if args.dry_run:
         df.to_csv("sample_local.csv", index=False)  # gitignored
         print("Dry run: wrote sample_local.csv, no upload.")
         return
 
+    # Step 3.1 — Upload to S3 with boto3. Bucket/key come from environment variables.
     bucket = os.environ["S3_BUCKET"]
     key = os.environ.get("S3_KEY", "project2/city_weather_daily.csv")
     boto3.client("s3").put_object(Bucket=bucket, Key=key, Body=csv_bytes,
