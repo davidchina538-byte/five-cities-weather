@@ -1,0 +1,14 @@
+# Secrets — never commit
+.env
+.streamlit/secrets.toml
+*.pem
+credentials*
+
+# Local data samples (the app reads from S3, not from the repo)
+*.csv
+*.parquet
+
+__pycache__/
+.venv/
+venv/
+.DS_Store
